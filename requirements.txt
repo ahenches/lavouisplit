@@ -1,0 +1,5 @@
+mss
+pillow
+flask
+easyocr
+pynput
