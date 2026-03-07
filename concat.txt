@@ -1,0 +1,460 @@
+=== ./concat.txt ===
+
+=== ./app.py ===
+"""
+Score results viewer — reads captures/, OCRs scores, shows splits in a web UI.
+
+Usage:
+  pip install flask easyocr pillow
+  python app.py   →   open http://localhost:5000
+"""
+
+from flask import Flask, jsonify, render_template_string
+from pathlib import Path
+import easyocr
+import re
+
+app      = Flask(__name__)
+CAPTURES = Path("captures")
+
+print("Loading OCR model…")
+_reader  = easyocr.Reader(["en"], gpu=False)
+print("Ready.")
+
+_cache: dict[str, int] = {}
+
+
+def _ocr(path: Path) -> int:
+    if path.name in _cache:
+        return _cache[path.name]
+    results = _reader.readtext(str(path), allowlist="0123456789", detail=1)
+    if results:
+        best = max(results, key=lambda x: x[2])   # highest confidence
+        digits = re.sub(r"\D", "", best[1])
+        val = int(digits) if digits else 0
+    else:
+        val = 0
+    print(f"[OCR] {path.name}: {[(r[1], round(r[2],2)) for r in results]} → {val}")
+    _cache[path.name] = val
+    return val
+
+
+def _load() -> list[dict]:
+    data: dict[int, dict] = {}
+    for f in sorted(CAPTURES.glob("attempt*_*s.png")):
+        m = re.match(r"attempt(\d+)_(\d+)s\.png", f.name)
+        if not m:
+            continue
+        n, s = int(m.group(1)), int(m.group(2))
+        data.setdefault(n, {})[s] = _ocr(f)
+
+    rows = []
+    for n in sorted(data):
+        d    = data[n]
+        s20 = d.get(20)
+        s10 = d.get(10)
+        rows.append({
+            "n":        n,
+            "split_20": s20,
+            "split_10": (s10 - s20) if (20 in d and 10 in d) else None,
+            "total":    s10,
+        })
+    return rows
+
+
+@app.route("/api/results")
+def api_results():
+    return jsonify(_load())
+
+
+@app.route("/")
+def index():
+    return render_template_string(HTML)
+
+
+HTML = r"""<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Lavouisplit</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0d1117;
+    color: #e6edf3;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    padding: 40px 48px;
+  }
+  h1 {
+    font-size: 1.1rem;
+    color: #8b949e;
+    letter-spacing: .18em;
+    text-transform: uppercase;
+    margin-bottom: 28px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.95rem;
+  }
+  th {
+    color: #8b949e;
+    font-size: 0.72rem;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    padding: 8px 20px;
+    border-bottom: 2px solid #21262d;
+    text-align: right;
+  }
+  th:first-child { text-align: left; }
+  td {
+    padding: 11px 20px;
+    border-bottom: 1px solid #161b22;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    font-size: 1rem;
+  }
+  td:first-child {
+    text-align: left;
+    color: #484f58;
+    font-size: 0.82rem;
+    letter-spacing: .04em;
+  }
+  tr:hover td { background: #161b22; }
+  .gold  { color: #FFD700; font-weight: 700; }
+  .dash  { color: #30363d; }
+  .sub   { color: #8b949e; font-size: 0.75em; margin-left: 4px; }
+  #footer { margin-top: 18px; font-size: 0.73rem; color: #30363d; }
+</style>
+</head>
+<body>
+<h1>Lavouisplit</h1>
+<table>
+  <thead>
+    <tr>
+      <th>#</th>
+      <th>Score @20s<span class="sub">split 30→20</span></th>
+      <th>Split 20→10</th>
+      <th>Total @10s</th>
+    </tr>
+  </thead>
+  <tbody id="tbody"></tbody>
+</table>
+<div id="footer">—</div>
+
+<script>
+const fmt = (v, best) => {
+  if (v == null) return '<span class="dash">—</span>';
+  return `<span class="${v === best ? 'gold' : ''}">${v}</span>`;
+};
+
+async function refresh() {
+  const rows = await fetch('/api/results').then(r => r.json());
+
+  const best20 = Math.max(...rows.map(r => r.split_20 ?? -Infinity));
+  const best10 = Math.max(...rows.map(r => r.split_10 ?? -Infinity));
+
+  document.getElementById('tbody').innerHTML = [...rows].reverse().map(r => `
+    <tr>
+      <td>attempt ${r.n}</td>
+      <td>${fmt(r.split_20, best20)}</td>
+      <td>${fmt(r.split_10, best10)}</td>
+      <td>${r.total ?? '<span class="dash">—</span>'}</td>
+    </tr>`).join('');
+
+  document.getElementById('footer').textContent =
+    `${rows.length} attempt${rows.length !== 1 ? 's' : ''} · updated ${new Date().toLocaleTimeString()}`;
+}
+
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>"""
+
+
+if __name__ == "__main__":
+    import webbrowser, threading
+    threading.Timer(0.8, lambda: webbrowser.open("http://localhost:5000")).start()
+    app.run(debug=False, port=5000)
+
+=== ./install.bat ===
+@echo off
+echo Checking Python...
+python --version >nul 2>&1
+if errorlevel 1 (
+    echo Python not found. Download it at https://www.python.org/downloads/
+    echo Make sure to check "Add Python to PATH" during install.
+    pause
+    exit /b 1
+)
+
+echo Installing dependencies (first run downloads ~300MB of OCR model)...
+pip install -r requirements.txt
+
+echo.
+echo Done! Run setup.bat to configure your screen regions, then run.bat to start.
+pause
+
+=== ./run.bat ===
+@echo off
+echo Starting score tracker...
+start "Tracker" python tracker.py
+echo Starting results viewer...
+start "App" python app.py
+
+=== ./tracker.py ===
+"""
+Flash game score tracker
+Saves a screenshot of the score region when the timer image matches a reference.
+
+Setup:
+  1. Run `python find_region.py` to get pixel coordinates.
+  2. Fill in SCORE_REGION and TIMER_REGION below.
+  3. Run `python save_refs.py` to capture timer reference images at 20s and 10s.
+  4. Run `python tracker.py`.
+
+Dependencies:
+  pip install mss pillow
+"""
+
+import mss
+from PIL import Image
+import time
+import os
+from datetime import datetime
+
+# ── CONFIGURATION ─────────────────────────────────────────────────────────────
+SCORE_REGION = {"left": 855, "top": 85, "width": 245, "height": 127}
+TIMER_REGION = {"left": 1138, "top": 122, "width": 80,  "height": 53}
+
+CHECKPOINTS        = [20, 10]   # must have a ref_20s.png and ref_10s.png
+CAPTURE_HZ         = 10         # captures per second
+CONFIRM_FRAMES     = 3          # consecutive identical frames required before triggering
+# ──────────────────────────────────────────────────────────────────────────────
+
+
+def _capture(sct, region) -> Image.Image:
+    shot = sct.grab(region)
+    return Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+
+
+def _same(a: Image.Image, b: Image.Image) -> bool:
+    return a.tobytes() == b.tobytes()
+
+
+def _load_refs() -> dict[int, Image.Image]:
+    refs = {}
+    for cp in CHECKPOINTS:
+        fname = f"ref_{cp}s.png"
+        if not os.path.exists(fname):
+            print(f"Missing reference image: {fname}")
+            print("Run save_refs.py first.")
+            raise SystemExit(1)
+        refs[cp] = Image.open(fname).convert("RGB").resize(
+            (TIMER_REGION["width"], TIMER_REGION["height"])
+        )
+    return refs
+
+
+def main():
+    refs = _load_refs()
+    os.makedirs("captures", exist_ok=True)
+
+    attempt  = 1
+    hit      = set()          # checkpoints already triggered this attempt
+    streaks  = {cp: 0 for cp in CHECKPOINTS}   # consecutive match counter per checkpoint
+
+    print("Score tracker running — Ctrl+C to stop.")
+    print(f"Watching for: {sorted(CHECKPOINTS, reverse=True)}s remaining\n")
+
+    interval = 1.0 / CAPTURE_HZ
+
+    first_cp = max(CHECKPOINTS)  # 20s — the checkpoint that signals a new attempt
+
+    with mss.mss() as sct:
+        while True:
+            try:
+                timer_img = _capture(sct, TIMER_REGION)
+
+                for cp in sorted(CHECKPOINTS, reverse=True):  # 20 before 10
+                    ref = refs[cp]
+                    if _same(timer_img, ref):
+                        streaks[cp] += 1
+                    else:
+                        streaks[cp] = 0
+
+                    if cp in hit:
+                        # If 20s is re-confirmed it means a new attempt started
+                        # while the previous one failed (never reached 10s)
+                        if cp == first_cp and streaks[cp] == CONFIRM_FRAMES:
+                            attempt += 1
+                            hit = set()
+                            streaks = {c: 0 for c in CHECKPOINTS}
+                            score_img = _capture(sct, SCORE_REGION)
+                            fname = f"captures/attempt{attempt:03d}_{cp}s.png"
+                            score_img.save(fname)
+                            print(f"[Attempt {attempt}] {cp:2d}s remaining → saved {fname} (prev attempt failed)")
+                            hit.add(cp)
+                            streaks[cp] = CONFIRM_FRAMES + 1  # prevent immediate re-trigger
+                        continue
+
+                    if streaks[cp] == CONFIRM_FRAMES:
+                        score_img = _capture(sct, SCORE_REGION)
+                        fname = f"captures/attempt{attempt:03d}_{cp}s.png"
+                        score_img.save(fname)
+                        print(f"[Attempt {attempt}] {cp:2d}s remaining → saved {fname}")
+                        hit.add(cp)
+
+                # Reset for next attempt once all checkpoints hit
+                if hit == set(CHECKPOINTS):
+                    attempt += 1
+                    hit = set()
+                    # Set above CONFIRM_FRAMES so lingering frames can't re-trigger
+                    streaks = {cp: CONFIRM_FRAMES + 1 for cp in CHECKPOINTS}
+
+                time.sleep(interval)
+
+            except KeyboardInterrupt:
+                break
+
+    print(f"\nCaptures saved in ./captures/")
+
+
+if __name__ == "__main__":
+    main()
+
+=== ./setup.bat ===
+@echo off
+echo === SETUP ===
+echo This will find your game regions and save reference images.
+echo Have the game open before continuing.
+echo.
+echo Step 1: Finding screen regions...
+python find_region.py
+echo.
+echo Step 2: Saving timer reference images...
+python save_refs.py
+echo.
+echo Setup complete! Run run.bat to start tracking.
+pause
+
+=== ./requirements.txt ===
+mss
+pillow
+flask
+easyocr
+pynput
+
+=== ./find_region.py ===
+"""
+Region finder — run this BEFORE tracker.py to get the pixel coords
+of the score and timer on your screen.
+
+Usage:
+  python find_region.py
+
+Move your mouse over the score / timer text in the browser and press:
+  S  → save current mouse position as the SCORE anchor
+  T  → save current mouse position as the TIMER anchor
+  Q  → quit and print the regions to paste into tracker.py
+
+The script will also take a screenshot of a 200×50 crop around the
+saved anchors so you can verify the crop looks right.
+"""
+
+import time
+import mss
+from PIL import Image
+
+try:
+    from pynput import keyboard, mouse
+except ImportError:
+    print("Install pynput first:  pip install pynput")
+    raise
+
+anchors: dict[str, tuple[int, int]] = {}
+_mouse_ctrl = mouse.Controller()
+
+
+def _crop_region(cx: int, cy: int, w: int = 200, h: int = 50) -> dict:
+    return {"left": cx - w // 2, "top": cy - h // 2, "width": w, "height": h}
+
+
+def _snapshot(name: str, cx: int, cy: int):
+    region = _crop_region(cx, cy)
+    with mss.mss() as sct:
+        shot = sct.grab(region)
+        img  = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+    fname = f"preview_{name}.png"
+    img.save(fname)
+    print(f"  Preview saved → {fname}  (region: {region})")
+
+
+def on_press(key):
+    try:
+        ch = key.char.upper() if hasattr(key, "char") and key.char else None
+    except AttributeError:
+        ch = None
+
+    if ch == "S":
+        pos = _mouse_ctrl.position
+        anchors["score"] = pos
+        print(f"Score anchor set at {pos}")
+        _snapshot("score", *pos)
+
+    elif ch == "T":
+        pos = _mouse_ctrl.position
+        anchors["timer"] = pos
+        print(f"Timer anchor set at {pos}")
+        _snapshot("timer", *pos)
+
+    elif ch == "Q":
+        print("\n── Paste these into tracker.py ─────────────────────────")
+        for name, (cx, cy) in anchors.items():
+            r = _crop_region(cx, cy)
+            key_name = f"{name.upper()}_REGION"
+            print(f'{key_name} = {{"left": {r["left"]}, "top": {r["top"]}, "width": {r["width"]}, "height": {r["height"]}}}')
+        print("─────────────────────────────────────────────────────────")
+        return False   # stop listener
+
+
+def main():
+    print("Move mouse over the SCORE and press S.")
+    print("Move mouse over the TIMER and press T.")
+    print("Press Q when done.\n")
+    with keyboard.Listener(on_press=on_press) as listener:
+        listener.join()
+
+
+if __name__ == "__main__":
+    main()
+
+=== ./save_refs.py ===
+"""
+Run this script to save reference images of the timer.
+When the timer shows 20s (or 10s), press Enter to capture it.
+
+Usage:
+  python save_refs.py
+"""
+
+import mss
+from PIL import Image
+
+TIMER_REGION = {"left": 1138, "top": 122, "width": 80, "height": 53}
+
+def capture(region) -> Image.Image:
+    with mss.mss() as sct:
+        shot = sct.grab(region)
+        return Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+
+for seconds in [20, 10]:
+    input(f"Get the timer to show {seconds}s remaining, then press Enter...")
+    img = capture(TIMER_REGION)
+    fname = f"ref_{seconds}s.png"
+    img.save(fname)
+    print(f"  Saved {fname}\n")
+
+print("Done. You can now run tracker.py")
+

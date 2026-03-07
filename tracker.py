@@ -4,14 +4,14 @@ Saves a screenshot of the score region when the timer image matches a reference.
 
 Setup:
   1. Run `python find_region.py` to get pixel coordinates.
-  2. Fill in SCORE_REGION and TIMER_REGION below.
-  3. Run `python save_refs.py` to capture timer reference images at 20s and 10s.
-  4. Run `python tracker.py`.
+  2. Run `python save_refs.py` to capture timer reference images at 20s, 10s, and 0s.
+  3. Run `python tracker.py`.
 
 Dependencies:
   pip install mss pillow
 """
 
+import json
 import mss
 from PIL import Image
 import time
@@ -19,10 +19,19 @@ import os
 from datetime import datetime
 
 # ── CONFIGURATION ─────────────────────────────────────────────────────────────
-SCORE_REGION = {"left": 855, "top": 85, "width": 245, "height": 127}
-TIMER_REGION = {"left": 1138, "top": 122, "width": 80,  "height": 53}
+CONFIG_FILE = "config.json"
 
-CHECKPOINTS        = [20, 10]   # must have a ref_20s.png and ref_10s.png
+try:
+    with open(CONFIG_FILE) as f:
+        _cfg = json.load(f)
+except FileNotFoundError:
+    print(f"Missing {CONFIG_FILE} — run find_region.py first.")
+    raise SystemExit(1)
+
+SCORE_REGION = _cfg["SCORE_REGION"]
+TIMER_REGION = _cfg["TIMER_REGION"]
+
+CHECKPOINTS        = [20, 10, 0]   # must have a ref_20s.png, ref_10s.png, and ref_0s.png
 CAPTURE_HZ         = 10         # captures per second
 CONFIRM_FRAMES     = 3          # consecutive identical frames required before triggering
 # ──────────────────────────────────────────────────────────────────────────────
@@ -52,12 +61,12 @@ def _load_refs() -> dict[int, Image.Image]:
 
 
 def main():
-    refs = _load_refs()
+    refs    = _load_refs()
     os.makedirs("captures", exist_ok=True)
 
-    attempt  = 1
-    hit      = set()          # checkpoints already triggered this attempt
-    streaks  = {cp: 0 for cp in CHECKPOINTS}   # consecutive match counter per checkpoint
+    attempt = 1
+    hit     = set()
+    streaks = {cp: 0 for cp in CHECKPOINTS}
 
     print("Score tracker running — Ctrl+C to stop.")
     print(f"Watching for: {sorted(CHECKPOINTS, reverse=True)}s remaining\n")
@@ -80,7 +89,7 @@ def main():
 
                     if cp in hit:
                         # If 20s is re-confirmed it means a new attempt started
-                        # while the previous one failed (never reached 10s)
+                        # while the previous one failed
                         if cp == first_cp and streaks[cp] == CONFIRM_FRAMES:
                             attempt += 1
                             hit = set()
@@ -100,11 +109,10 @@ def main():
                         print(f"[Attempt {attempt}] {cp:2d}s remaining → saved {fname}")
                         hit.add(cp)
 
-                # Reset for next attempt once all checkpoints hit
+                # Reset for next attempt once all checkpoints are captured
                 if hit == set(CHECKPOINTS):
                     attempt += 1
-                    hit = set()
-                    # Set above CONFIRM_FRAMES so lingering frames can't re-trigger
+                    hit     = set()
                     streaks = {cp: CONFIRM_FRAMES + 1 for cp in CHECKPOINTS}
 
                 time.sleep(interval)

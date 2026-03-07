@@ -48,13 +48,14 @@ def _load() -> list[dict]:
     rows = []
     for n in sorted(data):
         d    = data[n]
-        s20 = d.get(20)
-        s10 = d.get(10)
+        s20  = d.get(20)
+        s10  = d.get(10)
         rows.append({
             "n":        n,
             "split_20": s20,
             "split_10": (s10 - s20) if (20 in d and 10 in d) else None,
             "total":    s10,
+            "final":    d.get(0),
         })
     return rows
 
@@ -133,6 +134,7 @@ HTML = r"""<!DOCTYPE html>
       <th>Score @20s<span class="sub">split 30→20</span></th>
       <th>Split 20→10</th>
       <th>Total @10s</th>
+      <th>Final Score</th>
     </tr>
   </thead>
   <tbody id="tbody"></tbody>
@@ -148,8 +150,9 @@ const fmt = (v, best) => {
 async function refresh() {
   const rows = await fetch('/api/results').then(r => r.json());
 
-  const best20 = Math.max(...rows.map(r => r.split_20 ?? -Infinity));
-  const best10 = Math.max(...rows.map(r => r.split_10 ?? -Infinity));
+  const best20    = Math.max(...rows.map(r => r.split_20 ?? -Infinity));
+  const best10    = Math.max(...rows.map(r => r.split_10 ?? -Infinity));
+  const bestFinal = Math.max(...rows.map(r => r.final   ?? -Infinity));
 
   document.getElementById('tbody').innerHTML = [...rows].reverse().map(r => `
     <tr>
@@ -157,6 +160,7 @@ async function refresh() {
       <td>${fmt(r.split_20, best20)}</td>
       <td>${fmt(r.split_10, best10)}</td>
       <td>${r.total ?? '<span class="dash">—</span>'}</td>
+      <td>${fmt(r.final, bestFinal)}</td>
     </tr>`).join('');
 
   document.getElementById('footer').textContent =

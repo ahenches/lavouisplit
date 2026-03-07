@@ -1,0 +1,14 @@
+{
+  "SCORE_REGION": {
+    "left": 848,
+    "top": 95,
+    "width": 250,
+    "height": 120
+  },
+  "TIMER_REGION": {
+    "left": 1090,
+    "top": 111,
+    "width": 180,
+    "height": 70
+  }
+}

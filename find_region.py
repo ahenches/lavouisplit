@@ -5,16 +5,16 @@ of the score and timer on your screen.
 Usage:
   python find_region.py
 
-Move your mouse over the score / timer text in the browser and press:
+Move your mouse over the relevant element in the browser and press:
   S  → save current mouse position as the SCORE anchor
   T  → save current mouse position as the TIMER anchor
-  Q  → quit and print the regions to paste into tracker.py
+  Q  → quit, save config.json, and print a summary
 
-The script will also take a screenshot of a 200×50 crop around the
+The script will also take a screenshot of a crop around the
 saved anchors so you can verify the crop looks right.
 """
 
-import time
+import json
 import mss
 from PIL import Image
 
@@ -24,8 +24,16 @@ except ImportError:
     print("Install pynput first:  pip install pynput")
     raise
 
+CONFIG_FILE = "config.json"
+
 anchors: dict[str, tuple[int, int]] = {}
 _mouse_ctrl = mouse.Controller()
+
+
+REGION_SIZES = {
+    "score": (250, 120),
+    "timer": (180,  70),
+}
 
 
 def _crop_region(cx: int, cy: int, w: int = 200, h: int = 50) -> dict:
@@ -33,7 +41,8 @@ def _crop_region(cx: int, cy: int, w: int = 200, h: int = 50) -> dict:
 
 
 def _snapshot(name: str, cx: int, cy: int):
-    region = _crop_region(cx, cy)
+    w, h = REGION_SIZES.get(name, (200, 50))
+    region = _crop_region(cx, cy, w, h)
     with mss.mss() as sct:
         shot = sct.grab(region)
         img  = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
@@ -61,12 +70,15 @@ def on_press(key):
         _snapshot("timer", *pos)
 
     elif ch == "Q":
-        print("\n── Paste these into tracker.py ─────────────────────────")
+        config = {}
         for name, (cx, cy) in anchors.items():
-            r = _crop_region(cx, cy)
-            key_name = f"{name.upper()}_REGION"
-            print(f'{key_name} = {{"left": {r["left"]}, "top": {r["top"]}, "width": {r["width"]}, "height": {r["height"]}}}')
-        print("─────────────────────────────────────────────────────────")
+            w, h = REGION_SIZES.get(name, (200, 50))
+            config[f"{name.upper()}_REGION"] = _crop_region(cx, cy, w, h)
+        with open(CONFIG_FILE, "w") as f:
+            json.dump(config, f, indent=2)
+        print(f"\nConfig saved to {CONFIG_FILE}:")
+        for k, v in config.items():
+            print(f"  {k}: {v}")
         return False   # stop listener
 
 
