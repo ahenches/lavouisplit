@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Lavouisplit — Frenzy History</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0d1117;
+    color: #e6edf3;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    padding: 40px 48px;
+    min-width: 600px;
+  }
+  h1 {
+    font-size: 1.1rem;
+    color: #8b949e;
+    letter-spacing: .18em;
+    text-transform: uppercase;
+    margin-bottom: 28px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.95rem;
+  }
+  th {
+    color: #8b949e;
+    font-size: 0.72rem;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    padding: 8px 20px;
+    border-bottom: 2px solid #21262d;
+    text-align: right;
+  }
+  th:first-child { text-align: left; }
+  td {
+    padding: 11px 20px;
+    border-bottom: 1px solid #161b22;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    font-size: 1rem;
+  }
+  td:first-child {
+    text-align: left;
+    color: #484f58;
+    font-size: 0.82rem;
+    letter-spacing: .04em;
+  }
+  tr:hover td { background: #161b22; }
+  .gold { color: #FFD700; font-weight: 700; }
+  .dash { color: #30363d; }
+  .sub  { color: #8b949e; font-size: 0.75em; margin-left: 4px; }
+  #footer {
+    margin-top: 18px;
+    font-size: 0.73rem;
+    color: #30363d;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  button {
+    background: #21262d;
+    border: 1px solid #30363d;
+    color: #8b949e;
+    padding: 6px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.78rem;
+    letter-spacing: .04em;
+  }
+  button:hover { background: #30363d; color: #e6edf3; }
+</style>
+</head>
+<body>
+<h1>Lavouisplit — Frenzy</h1>
+<table>
+  <thead>
+    <tr>
+      <th>#</th>
+      <th>Score @20s<span class="sub">split 30→20</span></th>
+      <th>Split 20→10</th>
+      <th>Total @10s</th>
+      <th>Final Score</th>
+      <th>Date</th>
+    </tr>
+  </thead>
+  <tbody id="tbody"></tbody>
+</table>
+<div id="footer">
+  <span id="info">—</span>
+  <button id="clear-btn">Clear all</button>
+</div>
+
+<script src="history.js"></script>
+</body>
+</html>
